@@ -1,0 +1,46 @@
+name: build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Icône
+        run: brew install librsvg xcodegen && rsvg-convert -w 1024 -h 1024 -b '#0a0a0b' Resources/icon.svg -o Sources/Assets.xcassets/AppIcon.appiconset/icon.png
+      - run: xcodegen generate
+      - name: Compilation (sans signature, SideStore re-signe)
+        run: |
+          set -o pipefail
+          xcodebuild -project CliOS.xcodeproj -scheme CliOS -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO MARKETING_VERSION=1.0.${{ github.run_number }} CURRENT_PROJECT_VERSION=${{ github.run_number }} build 2>&1 | tee build.log | xcpretty || { grep -E 'error:|❌' build.log | sort -u | head -80; exit 1; }
+          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/CliOS.app Payload/
+          brew install ldid >/dev/null
+          ldid -SResources/app.entitlements Payload/CliOS.app/PlugIns/CliosWidget.appex/CliosWidget
+          ldid -SResources/app.entitlements Payload/CliOS.app/CliOS
+          zip -qry CliOS.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: CliOS, path: CliOS.ipa }
+      - name: Publication (release « latest »)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          BASE=https://github.com/${{ github.repository }}/releases/download/latest
+          cp Sources/Assets.xcassets/AppIcon.appiconset/icon.png icon.png
+          jq -n --arg v "1.0.${{ github.run_number }}" --arg b "${{ github.run_number }}" --arg base "$BASE" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson size "$(stat -f%z CliOS.ipa)" \
+            --arg msg "$(git log -1 --format=%s)" '{
+              name: "Lamas", identifier: "one.lamas.source", iconURL: "\($base)/icon.png",
+              apps: [{ name: "CliOS", bundleIdentifier: "one.lamas.clios", developerName: "Lamas",
+                localizedDescription: "Compagnon de la Clio Edison : état, carte, trajets, essence, entretien, relais.", iconURL: "\($base)/icon.png", tintColor: "ffb84d",
+                versions: [{ version: $v, buildVersion: $b, date: $date, size: $size,
+                  downloadURL: "\($base)/CliOS.ipa", localizedDescription: $msg, minOSVersion: "17.0" }],
+                appPermissions: { entitlements: ["com.apple.security.application-groups"],
+                  privacy: { NSLocationWhenInUseUsageDescription: "CliOS affiche ta position sur la carte pour retrouver la voiture." } } }],
+              news: [] }' > source.json
+          gh release delete latest -y --cleanup-tag || true
+          gh release create latest CliOS.ipa source.json icon.png -t "CliOS ${{ github.run_number }}" -n "Build ${{ github.sha }}"
