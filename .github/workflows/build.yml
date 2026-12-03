@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Icône
-        run: brew install librsvg xcodegen && rsvg-convert -w 1024 -h 1024 -b '#0a0a0b' Resources/icon.svg -o Sources/Assets.xcassets/AppIcon.appiconset/icon.png
+        run: brew install xcodegen && sips -s format png -z 1024 1024 Resources/icon.png --out Sources/Assets.xcassets/AppIcon.appiconset/icon.png
       - run: xcodegen generate
       - name: Compilation (sans signature, SideStore re-signe)
         run: |

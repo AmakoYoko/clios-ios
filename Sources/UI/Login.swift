@@ -58,16 +58,46 @@ struct LoginWeb: UIViewRepresentable {
     final class Coord: NSObject, WKNavigationDelegate {
         let done: (String) -> Void
         var finished = false
+        weak var web: WKWebView?
+        var timer: Timer?
         init(done: @escaping (String) -> Void) { self.done = done }
+        deinit { timer?.invalidate() }
 
-        func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
-            guard !finished, let url = w.url, url.host == Shared.host,
+        /// Le retour SSO pointe vers http://clios… (bloqué par ATS, d'où la page blanche
+        /// quand le SSO est déjà connecté et redirige aussitôt) : on le réécrit en https.
+        func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            web = w; startPolling()
+            if let u = a.request.url, u.scheme == "http", u.host == Shared.host,
+               var c = URLComponents(url: u, resolvingAgainstBaseURL: false) {
+                c.scheme = "https"
+                if let fixed = c.url { decisionHandler(.cancel); w.load(URLRequest(url: fixed)); return }
+            }
+            decisionHandler(.allow)
+        }
+        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { check(w) }
+        func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { check(w) }
+        func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { check(w) }
+
+        /// Filet de sécurité : on regarde le cookie toutes les secondes, quelle que soit la page affichée.
+        func startPolling() {
+            guard timer == nil else { return }
+            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                if let self, let w = self.web { self.check(w) }
+            }
+        }
+
+        func check(_ w: WKWebView) {
+            guard !finished else { return }
+            // Il faut être revenu sur clios hors des pages de connexion (sinon le cookie
+            // peut être celui, encore anonyme, posé par /auth/sso/login).
+            guard let url = w.url, url.host == Shared.host,
                   !url.path.hasPrefix("/login"), !url.path.hasPrefix("/auth") else { return }
             w.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
                 guard let c = cookies.first(where: { $0.name == "session" && Shared.host.hasSuffix($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) }) else { return }
                 DispatchQueue.main.async {
                     guard !self.finished else { return }
                     self.finished = true
+                    self.timer?.invalidate()
                     self.done(c.value)
                 }
             }
