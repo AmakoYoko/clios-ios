@@ -82,10 +82,10 @@ struct Stat: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Lc(icon, size: 14).foregroundStyle(tone)
-                Text(label).font(.caption).foregroundStyle(T.text2)
+                Text(label).font(.caption).foregroundStyle(T.text2).lineLimit(1)
             }
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value).font(.system(size: 26, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(T.text)
+                Text(value).font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(T.text).lineLimit(1).minimumScaleFactor(0.7)
                 if !unit.isEmpty { Text(unit).font(.footnote.weight(.medium)).foregroundStyle(T.text3) }
             }
         }
@@ -159,6 +159,7 @@ struct Screen<C: View>: View {
         ScrollView { VStack(spacing: 14) { content }.padding(.horizontal, 16).padding(.vertical, 12) }
             .background(T.bg.ignoresSafeArea())
             .scrollContentBackground(.hidden)
+            .toolbarBackground(T.bg, for: .navigationBar)
     }
 }
 
@@ -178,5 +179,7 @@ extension View {
     func cliosList() -> some View {
         self.scrollContentBackground(.hidden).background(T.bg.ignoresSafeArea())
             .listRowBackground(T.surface)
+            .listSectionSpacing(.compact)
+            .toolbarBackground(T.bg, for: .navigationBar)
     }
 }

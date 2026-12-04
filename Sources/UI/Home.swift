@@ -14,7 +14,7 @@ struct HomeView: View {
 
     var body: some View {
         Screen {
-            header
+            hero
             statsGrid
             if store.online { carState }
             actions
@@ -22,20 +22,49 @@ struct HomeView: View {
             musicCard
             upkeepCard
         }
-        .navigationTitle("Edison")
-        .toolbarBackground(T.bg, for: .navigationBar)
+        .toolbar(.hidden, for: .navigationBar)
         .refreshable { await store.refreshStatic(); await loadUpkeep() }
         .task { await loadUpkeep() }
         .onChange(of: store.live["volume"]["level"].dbl) { _, v in if !editingVolume, let v { volume = v } }
     }
 
-    var header: some View {
-        HStack {
-            Pill(text: store.online ? "En ligne" : "Hors ligne", tone: store.online ? T.ok : T.text3)
-            if store.online, let city = store.live["gps"]["city"].str { Pill(text: city, tone: T.text2, icon: "map-pin") }
-            Spacer()
-            if !store.streamUp { ProgressView().controlSize(.small) }
+    var hero: some View {
+        let fuel = store.fuel
+        let pct = min(max((fuel ?? 0) / 100, 0), 1)
+        let fuelTone = (fuel ?? 100) < 15 ? T.danger : T.accent
+        return HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image("logo").resizable().scaledToFit().frame(width: 26, height: 26)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 7)).clipShape(RoundedRectangle(cornerRadius: 7))
+                    Text("CliOS").font(.subheadline.weight(.semibold)).foregroundStyle(T.text2)
+                    if !store.streamUp { ProgressView().controlSize(.mini) }
+                }
+                Text("Edison").font(.system(size: 34, weight: .bold, design: .rounded)).foregroundStyle(T.text)
+                HStack(spacing: 6) {
+                    Pill(text: store.online ? "En ligne" : "Garée", tone: store.online ? T.ok : T.text3)
+                    if store.online, let city = store.live["gps"]["city"].str { Pill(text: city, tone: T.text2, icon: "map-pin") }
+                }
+            }
+            Spacer(minLength: 0)
+            NavigationLink { FuelView() } label: {
+                ZStack {
+                    Circle().stroke(T.surface3, lineWidth: 9)
+                    Circle().trim(from: 0, to: pct).stroke(fuelTone, style: StrokeStyle(lineWidth: 9, lineCap: .round)).rotationEffect(.degrees(-90))
+                    VStack(spacing: 0) {
+                        Lc("fuel", size: 14).foregroundStyle(fuelTone)
+                        Text(Fmt.num(fuel)).font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(T.text)
+                        Text("%").font(.caption2).foregroundStyle(T.text3)
+                    }
+                }
+                .frame(width: 96, height: 96)
+            }.buttonStyle(.plain)
         }
+        .padding(18)
+        .background(
+            LinearGradient(colors: [T.accent.opacity(0.16), T.surface], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(T.line, lineWidth: 1))
     }
 
     var statsGrid: some View {
@@ -43,15 +72,10 @@ struct HomeView: View {
         let v = env["voltage"].dbl
         let bat = env["battery"]
         let low = bat["lowVolt"].dbl ?? 11.1
-        let fuel = store.fuel
-        return LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
-            NavigationLink { FuelView() } label: {
-                Stat(label: "Essence", value: Fmt.num(fuel), unit: "%", icon: "fuel",
-                     tone: (fuel ?? 100) < 15 ? T.danger : T.accent)
-            }.buttonStyle(.plain)
-            Stat(label: bat["state"].str == "charging" ? "Batterie · charge" : "Batterie", value: Fmt.num(v, 1), unit: "V",
+        return HStack(spacing: 10) {
+            Stat(label: bat["state"].str == "charging" ? "Charge" : "Batterie", value: Fmt.num(v, 1), unit: "V",
                  icon: "battery", tone: (v ?? 13) <= low ? T.danger : T.ok)
-            Stat(label: "Température", value: Fmt.num(env["temp"].dbl), unit: "°C", icon: "thermometer", tone: T.info)
+            Stat(label: "Intérieur", value: Fmt.num(env["temp"].dbl), unit: "°C", icon: "thermometer", tone: T.info)
             Stat(label: "Humidité", value: Fmt.num(env["hum"].dbl), unit: "%", icon: "droplets", tone: T.info)
         }
     }
