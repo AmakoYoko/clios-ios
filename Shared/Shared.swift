@@ -4,7 +4,15 @@ import SwiftUI
 // Partagé entre l'appli et le widget : réglages (groupe d'applis), client HTTP, JSON souple, thème.
 
 enum Shared {
-    static let group = "group.one.lamas.clios"
+    /// SideStore/AltStore renomme le groupe d'applis à l'installation (suffixe d'équipe) et l'écrit dans
+    /// `ALTAppGroups` de l'Info.plist : on lit d'abord celui de l'appli ou de l'appli parente (pour le widget).
+    static let group: String = {
+        let base = "group.one.lamas.clios"
+        func groups(_ info: [String: Any]?) -> [String] { info?["ALTAppGroups"] as? [String] ?? [] }
+        let parent = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Info.plist")
+        let all = groups(Bundle.main.infoDictionary) + groups(NSDictionary(contentsOf: parent) as? [String: Any])
+        return all.first(where: { $0.hasPrefix(base) }) ?? base
+    }()
     static let defaults = UserDefaults(suiteName: group) ?? .standard
     static let defaultServer = "https://clios.myplix.eu"
 
